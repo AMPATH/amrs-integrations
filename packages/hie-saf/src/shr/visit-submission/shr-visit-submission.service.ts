@@ -40,6 +40,7 @@ import {
   VisitSubmissionResponse,
 } from './types';
 import { SubmitShrVisitDto } from './dto/submit-shr-visit.dto';
+import { ShrBundleSubmissionSource } from '../../core/database/entities/shr-bundle-submission.entity';
 
 /**
  * `POST /shr/visit-submission` — submit one closed AMRS visit to the national
@@ -221,6 +222,7 @@ export class ShrVisitSubmissionService {
     const accepted = await this.submitBundle(
       build,
       dto,
+      visit.uuid,
       consentToken,
       consentTokenSource,
     );
@@ -346,14 +348,19 @@ export class ShrVisitSubmissionService {
 
   /** Whether consent-less submissions are forbidden (policy, not middleware). */
   private submissionRequiresConsent(): boolean {
-    const raw = this.configService.get<string>('SHA_SUBMISSION_REQUIRE_CONSENT');
-    return ['true', '1', 'yes', 'on'].includes((raw ?? '').trim().toLowerCase());
+    const raw = this.configService.get<string>(
+      'SHA_SUBMISSION_REQUIRE_CONSENT',
+    );
+    return ['true', '1', 'yes', 'on'].includes(
+      (raw ?? '').trim().toLowerCase(),
+    );
   }
 
   /** Step 4b — submit through DHA's middleware, rewrapping any rejection. */
   private async submitBundle(
     build: ShrVisitBundleBuild,
     dto: SubmitShrVisitDto,
+    visitUuid: string,
     consentToken: string | undefined,
     consentTokenSource: 'request' | 'active-consent' | undefined,
   ) {
@@ -362,6 +369,12 @@ export class ShrVisitSubmissionService {
         build.bundle as unknown as SubmitShrBundleDto,
         dto.locationUuid,
         consentToken,
+        {
+          source: ShrBundleSubmissionSource.VisitSubmission,
+          visitUuid,
+          patientUuid: dto.patientUuid,
+          submissionFamily: build.family,
+        },
       );
     } catch (error) {
       const message =

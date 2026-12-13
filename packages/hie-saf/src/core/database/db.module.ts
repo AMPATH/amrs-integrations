@@ -14,6 +14,8 @@ import { ClaimPayerStateTransitionEntity } from './entities/claim-payer-preview-
 import { ClaimProviderStateTransitionEntity } from './entities/claim-provider-state-transition.entity';
 import { PreauthProviderStateTransitionEntity } from './entities/preauth-provider-state-transition.entity';
 import { ShrConsentSession } from './entities/shr-consent-session.entity';
+import { ShrBundleSubmission } from './entities/shr-bundle-submission.entity';
+import { ShrBundleCallback } from './entities/shr-bundle-callback.entity';
 import { HealthFacility } from './entities/health-facility.entity';
 import { RegistrationBillableService } from './entities/registration-billable-services.entity';
 
@@ -46,6 +48,8 @@ export const AMRS_CONNECTION = 'amrsConnection';
           ClaimProviderStateTransitionEntity,
           PreauthProviderStateTransitionEntity,
           ShrConsentSession,
+          ShrBundleSubmission,
+          ShrBundleCallback,
           HealthFacility,
           RegistrationBillableService,
         ],

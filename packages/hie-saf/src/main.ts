@@ -4,9 +4,19 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
 import { logger } from './shared/middleware/logger.middleware';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // DHA's SHR callback (POST /callback/shr/bundles) may arrive as FHIR JSON,
+  // which Express's default parser ignores (the body would arrive empty).
+  // This REPLACES Nest's default JSON parser, so it must keep
+  // application/json too. The 5mb limit (default 100kb) also covers
+  // FHIR bundles forwarded through POST /shr/bundles.
+  app.useBodyParser('json', {
+    type: ['application/json', 'application/fhir+json'],
+    limit: '5mb',
+  });
   const port = 3000;
   // TODO(temp): allow local O3 SPA to call this instance cross-origin — remove before deploy
   app.enableCors({

@@ -50,6 +50,7 @@ describe('ShrVisitSubmissionService', () => {
   let submitBundle: jest.Mock;
   let getActiveConsent: jest.Mock;
   let getFacilityUsingLocationUuid: jest.Mock;
+  let getFacilityLocationUuids: jest.Mock;
   let env: Record<string, string>;
 
   beforeEach(async () => {
@@ -59,6 +60,7 @@ describe('ShrVisitSubmissionService', () => {
     submitBundle = jest.fn();
     getActiveConsent = jest.fn();
     getFacilityUsingLocationUuid = jest.fn();
+    getFacilityLocationUuids = jest.fn();
     // Env over ConfigService — SHA_FHIR_BASE_URL set means pre-validation on.
     env = { SHA_FHIR_BASE_URL: 'https://sha.test/fhir' };
 
@@ -70,7 +72,10 @@ describe('ShrVisitSubmissionService', () => {
         { provide: ShrService, useValue: { submitBundle, getActiveConsent } },
         {
           provide: LocationFacilityHelper,
-          useValue: { getFacilityUsingLocationUuid },
+          useValue: {
+            getFacilityUsingLocationUuid,
+            getFacilityLocationUuids,
+          },
         },
         {
           provide: ConfigService,
@@ -82,6 +87,10 @@ describe('ShrVisitSubmissionService', () => {
 
     // The happy-path defaults; individual tests override what they need.
     fetchClosedVisitContext.mockResolvedValue(closedVisitContextFixture());
+    getFacilityLocationUuids.mockResolvedValue([
+      LOCATION_UUID,
+      'registration-desk-location',
+    ]);
     getFacilityUsingLocationUuid.mockResolvedValue({
       frCode: FACILITY_CODE,
       facilityName: 'AMRS Test Clinic',
@@ -116,12 +125,14 @@ describe('ShrVisitSubmissionService', () => {
     expect(response.mediatorMessage).toBe('Bundle accepted');
     expect(response.mediatorStatus).toBe('accepted');
 
-    // The gather ran on the caller's session, scoped to the location.
+    // The gather ran on the caller's session, scoped to every location of
+    // the caller's facility — not just the exact login location.
+    expect(getFacilityLocationUuids).toHaveBeenCalledWith(LOCATION_UUID);
     expect(fetchClosedVisitContext).toHaveBeenCalledWith(
       PATIENT_UUID,
       'session-cookie-1',
       {
-        locationUuid: LOCATION_UUID,
+        facilityLocationUuids: [LOCATION_UUID, 'registration-desk-location'],
         visitUuid: undefined,
       },
     );
@@ -143,6 +154,24 @@ describe('ShrVisitSubmissionService', () => {
       expect(entry.request).toBeUndefined();
     }
     expect(getActiveConsent).not.toHaveBeenCalled();
+  });
+
+  it('says when the only closed visits belong to another facility', async () => {
+    fetchClosedVisitContext.mockResolvedValue({
+      ...closedVisitContextFixture(),
+      visit: null,
+      closedVisitsElsewhere: 2,
+    });
+    const response = await service.submitClosedVisit(
+      dtoFor(),
+      'session-cookie-1',
+      'token-from-header',
+    );
+
+    expect(response.status).toBe('skipped');
+    expect(response.message).toContain(
+      '2 closed visits belong to another facility',
+    );
   });
 
   it('resolves the consent token from the recorded session when none is supplied', async () => {
@@ -406,10 +435,12 @@ describe('ShrVisitSubmissionService', () => {
       PATIENT_UUID,
       'session-cookie-1',
       {
-        locationUuid: LOCATION_UUID,
+        facilityLocationUuids: undefined,
         visitUuid: VISIT_UUID,
       },
     );
+    // An explicit visit needs no facility scoping.
+    expect(getFacilityLocationUuids).not.toHaveBeenCalled();
   });
 
   // ── Bundle-family selection (submissionFamily) ────────────────────────────────

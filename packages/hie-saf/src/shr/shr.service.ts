@@ -12,6 +12,14 @@ import { SubmitShrBundleDto } from './dto/submit-shr-bundle.dto';
 import { VerifyShrConsentDto } from './dto/verify-shr-consent.dto';
 import { ShrConsentSessionStore } from './shr-consent-session.store';
 import {
+  ShrBundleSubmissionOutcome,
+  ShrBundleSubmissionSource,
+} from '../core/database/entities/shr-bundle-submission.entity';
+import {
+  ShrSubmissionContext,
+  ShrSubmissionStore,
+} from './submission-tracking/shr-submission.store';
+import {
   ShrActiveConsentResponse,
   ShrActiveConsentSource,
   ShrCloseVisitApiResponse,
@@ -36,6 +44,9 @@ import {
 /** Per visit consent token header required when reading records. */
 export const CONSENT_TOKEN_HEADER = 'X-Consent-Token';
 
+/** Where DHA reports the outcome of a processed bundle submission. */
+export const CALLBACK_HEADER = 'X-HIE-Callback';
+
 /**
  * DHA Shared Health Record middleware. Runs on its own host
  * (`HIE_SHR_BASE_URL`), not the tiberbu `HIE_BASE_URL` the older consent
@@ -57,6 +68,7 @@ export class ShrService {
     private readonly configService: ConfigService,
     private readonly locationFacilityHelper: LocationFacilityHelper,
     private readonly consentSessionStore: ShrConsentSessionStore,
+    private readonly submissionStore: ShrSubmissionStore,
   ) {}
 
   /**
@@ -386,14 +398,73 @@ export class ShrService {
     bundle: SubmitShrBundleDto,
     locationUuid: string,
     consentToken?: string,
+    context: ShrSubmissionContext = {
+      source: ShrBundleSubmissionSource.Passthrough,
+    },
   ) {
-    return this.post<ShrSubmitBundleApiResponse>(
-      '/shr/bundles',
+    const callbackUrl = this.callbackUrl();
+    const headers: Record<string, string> = {};
+    if (consentToken) {
+      headers[CONSENT_TOKEN_HEADER] = consentToken;
+    }
+    if (callbackUrl) {
+      headers[CALLBACK_HEADER] = callbackUrl;
+    }
+    const tracked = {
+      ...context,
       bundle,
       locationUuid,
-      'submit bundle',
-      consentToken ? { [CONSENT_TOKEN_HEADER]: consentToken } : undefined,
-    );
+      consentTokenSent: Boolean(consentToken),
+      callbackUrlSent: Boolean(callbackUrl),
+    };
+
+    let response: ShrSubmitBundleApiResponse;
+    try {
+      response = await this.post<ShrSubmitBundleApiResponse>(
+        '/shr/bundles',
+        bundle,
+        locationUuid,
+        'submit bundle',
+        Object.keys(headers).length > 0 ? headers : undefined,
+      );
+    } catch (error) {
+      await this.submissionStore.recordSubmission({
+        ...tracked,
+        outcome: ShrBundleSubmissionOutcome.Failed,
+        httpStatus:
+          error instanceof HttpException ? error.getStatus() : undefined,
+        errorMessage: (error as Error)?.message ?? String(error),
+      });
+      throw error;
+    }
+    await this.submissionStore.recordSubmission({
+      ...tracked,
+      outcome: ShrBundleSubmissionOutcome.Acknowledged,
+      httpStatus: HttpStatus.OK,
+      response,
+    });
+    return response;
+  }
+
+  /**
+   * The `X-HIE-Callback` URL DHA reports processed bundles to — this
+   * service's own `POST /callback/shr/bundles`, as reachable from DHA
+   * (`SHR_CALLBACK_URL`). Unset: no callback is requested. With
+   * `SHR_CALLBACK_TOKEN`, the token rides along as `?token=` so the callback
+   * endpoint can refuse calls that did not come from a URL we handed out.
+   */
+  private callbackUrl(): string | undefined {
+    const base = this.configService.get<string>('SHR_CALLBACK_URL')?.trim();
+    if (!base) {
+      return undefined;
+    }
+    const token = this.configService.get<string>('SHR_CALLBACK_TOKEN');
+    if (!token) {
+      return base;
+    }
+    const url = new URL(base);
+    url.searchParams.set('token', token);
+    return url.toString();
   }
 
   /**

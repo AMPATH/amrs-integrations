@@ -4,7 +4,16 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { HieHttpRequests } from '../hie-http-request/hie-http-requests';
 import { LocationFacilityHelper } from '../shared/utils/location-facility.helper';
 import { ShrConsentSessionStore } from './shr-consent-session.store';
-import { CONSENT_TOKEN_HEADER, ShrService } from './shr.service';
+import {
+  CALLBACK_HEADER,
+  CONSENT_TOKEN_HEADER,
+  ShrService,
+} from './shr.service';
+import { ShrSubmissionStore } from './submission-tracking/shr-submission.store';
+import {
+  ShrBundleSubmissionOutcome,
+  ShrBundleSubmissionSource,
+} from '../core/database/entities/shr-bundle-submission.entity';
 import {
   ShrActiveConsentSource,
   ShrConsentDecision,
@@ -48,10 +57,13 @@ describe('ShrService', () => {
     markClosedByVisit: jest.fn(),
     markClosedByConsent: jest.fn(),
   };
+  const submissionStore = { recordSubmission: jest.fn() };
+  let config: Record<string, string | undefined>;
 
   beforeEach(async () => {
     jest.resetAllMocks();
-    configService.get.mockReturnValue(BASE_URL);
+    config = { HIE_SHR_BASE_URL: BASE_URL };
+    configService.get.mockImplementation((key: string) => config[key]);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -60,6 +72,7 @@ describe('ShrService', () => {
         { provide: ConfigService, useValue: configService },
         { provide: LocationFacilityHelper, useValue: locationFacilityHelper },
         { provide: ShrConsentSessionStore, useValue: consentSessionStore },
+        { provide: ShrSubmissionStore, useValue: submissionStore },
       ],
     }).compile();
 
@@ -661,6 +674,89 @@ describe('ShrService', () => {
     ).rejects.toMatchObject({
       status: 400,
       message: 'invalid bundle',
+    });
+  });
+
+  describe('submission tracking', () => {
+    const bundle = {
+      id: 'bundle-3',
+      resourceType: 'Bundle' as const,
+      type: 'collection' as const,
+      entry: [{ resource: { resourceType: 'Encounter', id: 'enc-3' } }],
+    };
+
+    it('asks DHA to call back when SHR_CALLBACK_URL is set, carrying the token', async () => {
+      config.SHR_CALLBACK_URL = 'https://hie.example.org/callback/shr/bundles';
+      config.SHR_CALLBACK_TOKEN = 's3cret';
+      hieHttpRequests.sendPostRequest.mockResolvedValue(
+        upstreamResponse({ mediator_id: 'bundle-3', status: 'success' }),
+      );
+
+      await service.submitBundle(bundle, 'loc-1');
+
+      expect(hieHttpRequests.sendPostRequest).toHaveBeenCalledWith(
+        `${BASE_URL}/shr/bundles`,
+        bundle,
+        'loc-1',
+        {
+          [CALLBACK_HEADER]:
+            'https://hie.example.org/callback/shr/bundles?token=s3cret',
+        },
+      );
+    });
+
+    it('records an acknowledged submission with its context and DHA response', async () => {
+      config.SHR_CALLBACK_URL = 'https://hie.example.org/callback/shr/bundles';
+      const response = {
+        mediator_id: 'bundle-3',
+        message: 'Bundle received and queued for processing.',
+        status: 'success',
+      };
+      hieHttpRequests.sendPostRequest.mockResolvedValue(
+        upstreamResponse(response),
+      );
+
+      await service.submitBundle(bundle, 'loc-1', 'tok-1', {
+        source: ShrBundleSubmissionSource.VisitSubmission,
+        visitUuid: 'visit-1',
+        patientUuid: 'patient-1',
+        submissionFamily: 'clinical',
+      });
+
+      expect(submissionStore.recordSubmission).toHaveBeenCalledWith({
+        source: ShrBundleSubmissionSource.VisitSubmission,
+        visitUuid: 'visit-1',
+        patientUuid: 'patient-1',
+        submissionFamily: 'clinical',
+        bundle,
+        locationUuid: 'loc-1',
+        consentTokenSent: true,
+        callbackUrlSent: true,
+        outcome: ShrBundleSubmissionOutcome.Acknowledged,
+        httpStatus: 200,
+        response,
+      });
+    });
+
+    it('records a rejected submission as a passthrough failure and still throws', async () => {
+      hieHttpRequests.sendPostRequest.mockResolvedValue(
+        upstreamResponse({ message: 'invalid bundle' }, false, 400),
+      );
+
+      await expect(service.submitBundle(bundle, 'loc-1')).rejects.toMatchObject(
+        { status: 400 },
+      );
+
+      expect(submissionStore.recordSubmission).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: ShrBundleSubmissionSource.Passthrough,
+          outcome: ShrBundleSubmissionOutcome.Failed,
+          httpStatus: 400,
+          errorMessage: 'invalid bundle',
+          consentTokenSent: false,
+          callbackUrlSent: false,
+        }),
+      );
     });
   });
 

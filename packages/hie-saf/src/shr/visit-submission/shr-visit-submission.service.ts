@@ -40,6 +40,7 @@ import {
   VisitSubmissionResponse,
 } from './types';
 import { SubmitShrVisitDto } from './dto/submit-shr-visit.dto';
+import { ShrBundleSubmissionSource } from '../../core/database/entities/shr-bundle-submission.entity';
 
 /**
  * `POST /shr/visit-submission` — submit one closed AMRS visit to the national
@@ -93,10 +94,15 @@ export class ShrVisitSubmissionService {
       Logger.log(
         `SHR visit submission skipped: no closed visit for patient ${dto.patientUuid}`,
       );
+      const elsewhere = context.closedVisitsElsewhere ?? 0;
       return {
         status: 'skipped',
         patientUuid: dto.patientUuid,
-        message: 'No closed visit found for this patient — nothing to submit.',
+        message:
+          elsewhere > 0
+            ? `No closed visit for this patient at this facility — ${elsewhere} closed ` +
+              `visit${elsewhere === 1 ? '' : 's'} belong${elsewhere === 1 ? 's' : ''} to another facility. Nothing submitted.`
+            : 'No closed visit found for this patient — nothing to submit.',
       };
     }
     const visit = context.visit;
@@ -216,6 +222,7 @@ export class ShrVisitSubmissionService {
     const accepted = await this.submitBundle(
       build,
       dto,
+      visit.uuid,
       consentToken,
       consentTokenSource,
     );
@@ -248,10 +255,19 @@ export class ShrVisitSubmissionService {
     sessionCookie: string | undefined,
   ) {
     try {
+      // The latest-closed-visit search is scoped to the caller's FACILITY,
+      // not their exact login location: a visit started at registration and
+      // closed from consultation sits at a different location of the same
+      // facility. An explicit visitUuid needs no scoping.
+      const facilityLocationUuids = dto.visitUuid
+        ? undefined
+        : await this.locationFacilityHelper.getFacilityLocationUuids(
+            dto.locationUuid,
+          );
       return await this.openMrsVisitClient.fetchClosedVisitContext(
         dto.patientUuid,
         sessionCookie ?? '',
-        { locationUuid: dto.locationUuid, visitUuid: dto.visitUuid },
+        { facilityLocationUuids, visitUuid: dto.visitUuid },
       );
     } catch (error) {
       throw this.rewrapAsFailure(error, dto);
@@ -332,14 +348,19 @@ export class ShrVisitSubmissionService {
 
   /** Whether consent-less submissions are forbidden (policy, not middleware). */
   private submissionRequiresConsent(): boolean {
-    const raw = this.configService.get<string>('SHA_SUBMISSION_REQUIRE_CONSENT');
-    return ['true', '1', 'yes', 'on'].includes((raw ?? '').trim().toLowerCase());
+    const raw = this.configService.get<string>(
+      'SHA_SUBMISSION_REQUIRE_CONSENT',
+    );
+    return ['true', '1', 'yes', 'on'].includes(
+      (raw ?? '').trim().toLowerCase(),
+    );
   }
 
   /** Step 4b — submit through DHA's middleware, rewrapping any rejection. */
   private async submitBundle(
     build: ShrVisitBundleBuild,
     dto: SubmitShrVisitDto,
+    visitUuid: string,
     consentToken: string | undefined,
     consentTokenSource: 'request' | 'active-consent' | undefined,
   ) {
@@ -348,6 +369,12 @@ export class ShrVisitSubmissionService {
         build.bundle as unknown as SubmitShrBundleDto,
         dto.locationUuid,
         consentToken,
+        {
+          source: ShrBundleSubmissionSource.VisitSubmission,
+          visitUuid,
+          patientUuid: dto.patientUuid,
+          submissionFamily: build.family,
+        },
       );
     } catch (error) {
       const message =

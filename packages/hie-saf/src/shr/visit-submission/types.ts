@@ -65,7 +65,7 @@ export interface OpenMrsVisit {
    * it as `Encounter.type` coding (VISIT_REP requests uuid + display).
    */
   visitType?: OpenMrsConcept;
-  location?: { uuid?: string; display?: string };
+  location?: OpenMrsVisitLocation;
   /** Ownership check: the visit lookup must not serve another patient's data. */
   patient?: { uuid?: string };
   startDatetime?: string;
@@ -107,6 +107,13 @@ export interface OpenMrsEncounterProvider {
   provider?: { uuid?: string; display?: string };
 }
 
+/** A visit location with its parent chain (VISIT_REP asks for three levels). */
+export interface OpenMrsVisitLocation {
+  uuid?: string;
+  display?: string;
+  parentLocation?: OpenMrsVisitLocation | null;
+}
+
 export interface OpenMrsEncounter {
   uuid: string;
   encounterDatetime?: string;
@@ -125,6 +132,11 @@ export interface ClosedVisitContext {
   /** Null when the patient has no closed visit — a "skipped" outcome, not an error. */
   visit: OpenMrsVisit | null;
   encounters: OpenMrsEncounter[];
+  /**
+   * When `visit` is null: how many closed visits exist at OTHER facilities —
+   * so "skipped" can tell "never closed" apart from "closed elsewhere".
+   */
+  closedVisitsElsewhere?: number;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

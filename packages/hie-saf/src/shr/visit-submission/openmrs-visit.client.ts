@@ -13,6 +13,7 @@ import {
   OpenMrsEncounter,
   OpenMrsPatient,
   OpenMrsVisit,
+  OpenMrsVisitLocation,
 } from './types';
 
 /**
@@ -47,14 +48,21 @@ export class OpenMrsVisitClient {
     'custom:(uuid,identifiers:(uuid,identifier,preferred,identifierType:(uuid,display)),' +
     'person:(uuid,gender,birthdate,dead,preferredName:(givenName,middleName,familyName)))';
 
-  /** Visit rep: closure datetimes, type, location, ownership and attributes. */
+  /**
+   * Visit rep: closure datetimes, type, location (with three levels of
+   * parents, so a visit recorded at a ward/department still matches its
+   * facility), ownership and attributes.
+   */
   private static readonly VISIT_REP =
-    'custom:(uuid,visitType:(uuid,display),location:(uuid,display),patient:(uuid),' +
+    'custom:(uuid,visitType:(uuid,display),' +
+    'location:(uuid,display,parentLocation:(uuid,parentLocation:(uuid,parentLocation:(uuid)))),' +
+    'patient:(uuid),' +
     'startDatetime,stopDatetime,' +
     'attributes:(uuid,value,valueReference,attributeType:(uuid,display)))';
 
   /** Encounter rep: everything the mapper turns into FHIR, one request wide. */
-  private static readonly ENCOUNTER_REP ='custom:(uuid,encounterDatetime,encounterType:(uuid,display),location:(uuid,display),visit:(uuid),encounterProviders:(uuid,provider:(uuid,display)),diagnoses:(uuid,rank,certainty,diagnosis:(coded:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),nonCoded:(display))),obs:(uuid,voided,obsDatetime,concept:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),value,valueText,valueNumeric,valueCoded:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),valueDate,valueDatetime,valueBoolean,groupMembers:(uuid,voided,obsDatetime,concept:(uuid,display,datatype:(display)),value,valueText,valueNumeric,valueCoded:(uuid,display))))';
+  private static readonly ENCOUNTER_REP =
+    'custom:(uuid,encounterDatetime,encounterType:(uuid,display),location:(uuid,display),visit:(uuid),encounterProviders:(uuid,provider:(uuid,display)),diagnoses:(uuid,rank,certainty,diagnosis:(coded:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),nonCoded:(display))),obs:(uuid,voided,obsDatetime,concept:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),value,valueText,valueNumeric,valueCoded:(uuid,display,datatype:(display),mappings:(conceptMapType:(display),conceptReferenceTerm:(code,conceptSource:(name)))),valueDate,valueDatetime,valueBoolean,groupMembers:(uuid,voided,obsDatetime,concept:(uuid,display,datatype:(display)),value,valueText,valueNumeric,valueCoded:(uuid,display))))';
 
   private async getFromOpenMrs<T>(
     path: string,
@@ -134,17 +142,17 @@ export class OpenMrsVisitClient {
   async getVisits(
     patientUuid: string,
     sessionCookie: string,
-    locationUuid?: string,
   ): Promise<OpenMrsVisit[]> {
+    // No `location` param: the REST search matches that one location exactly,
+    // which hides every visit recorded at another location of the same
+    // facility (registration vs consultation…). Facility scoping happens
+    // client-side in `findLatestClosedVisit`.
     const params = new URLSearchParams({
       patient: patientUuid,
       includeInactive: 'true',
       v: OpenMrsVisitClient.VISIT_REP,
       limit: String(OpenMrsVisitClient.MAX_VISITS_SCANNED),
     });
-    if (locationUuid) {
-      params.set('location', locationUuid);
-    }
     const body = await this.getFromOpenMrs<{ results?: OpenMrsVisit[] }>(
       `/visit?${params.toString()}`,
       sessionCookie,
@@ -157,24 +165,49 @@ export class OpenMrsVisitClient {
   async getLatestClosedVisit(
     patientUuid: string,
     sessionCookie: string,
-    locationUuid?: string,
+    facilityLocationUuids?: string[],
   ): Promise<OpenMrsVisit | null> {
-    const visits = await this.getVisits(
-      patientUuid,
-      sessionCookie,
-      locationUuid,
-    );
-    const location = locationUuid ?? null;
+    return (
+      await this.findLatestClosedVisit(
+        patientUuid,
+        sessionCookie,
+        facilityLocationUuids,
+      )
+    ).visit;
+  }
+
+  /**
+   * The latest closed visit at the facility, plus how many closed visits were
+   * passed over because they belong elsewhere — so "nothing to submit" can say
+   * why. A visit is at the facility when its location, or any parent of it,
+   * is one of `facilityLocationUuids`; no list means every facility.
+   */
+  private async findLatestClosedVisit(
+    patientUuid: string,
+    sessionCookie: string,
+    facilityLocationUuids?: string[],
+  ): Promise<{ visit: OpenMrsVisit | null; closedElsewhere: number }> {
+    const visits = await this.getVisits(patientUuid, sessionCookie);
     const closed = visits
       .filter((visit) => Boolean(visit.stopDatetime))
-      .filter((visit) => !location || visit.location?.uuid === location)
       // Newest closure first; `startDatetime` breaks ties deterministically.
       .sort(
         (a, b) =>
           compareDatetimes(b.stopDatetime, a.stopDatetime) ||
           compareDatetimes(b.startDatetime, a.startDatetime),
       );
-    return closed[0] ?? null;
+    const facility = facilityLocationUuids?.length
+      ? new Set(facilityLocationUuids)
+      : null;
+    const atFacility = facility
+      ? closed.filter((visit) =>
+          locationChain(visit.location).some((uuid) => facility.has(uuid)),
+        )
+      : closed;
+    return {
+      visit: atFacility[0] ?? null,
+      closedElsewhere: closed.length - atFacility.length,
+    };
   }
 
   /** A specific visit, verified closed and verified to belong to the patient. */
@@ -251,20 +284,30 @@ export class OpenMrsVisitClient {
   async fetchClosedVisitContext(
     patientUuid: string,
     sessionCookie: string,
-    options: { locationUuid?: string; visitUuid?: string } = {},
+    options: { facilityLocationUuids?: string[]; visitUuid?: string } = {},
   ): Promise<ClosedVisitContext> {
     const patient = await this.getPatient(patientUuid, sessionCookie);
-    const visit = options.visitUuid
-      ? await this.getClosedVisit(patientUuid, options.visitUuid, sessionCookie)
-      : await this.getLatestClosedVisit(
-          patientUuid,
-          sessionCookie,
-          options.locationUuid,
-        );
+    let visit: OpenMrsVisit | null;
+    let closedVisitsElsewhere = 0;
+    if (options.visitUuid) {
+      visit = await this.getClosedVisit(
+        patientUuid,
+        options.visitUuid,
+        sessionCookie,
+      );
+    } else {
+      const latest = await this.findLatestClosedVisit(
+        patientUuid,
+        sessionCookie,
+        options.facilityLocationUuids,
+      );
+      visit = latest.visit;
+      closedVisitsElsewhere = latest.closedElsewhere;
+    }
     // A null visit is a normal outcome — "no closed visit to submit" — the
     // service turns it into status: "skipped", not an error.
     if (!visit) {
-      return { patient, visit: null, encounters: [] };
+      return { patient, visit: null, encounters: [], closedVisitsElsewhere };
     }
     const encounters = await this.getVisitEncounters(
       patientUuid,
@@ -273,6 +316,19 @@ export class OpenMrsVisitClient {
     );
     return { patient, visit, encounters };
   }
+}
+
+/** A location's uuid followed by its parents' (as deep as VISIT_REP asks). */
+function locationChain(
+  location: OpenMrsVisitLocation | null | undefined,
+): string[] {
+  const chain: string[] = [];
+  for (let current = location; current; current = current.parentLocation) {
+    if (current.uuid) {
+      chain.push(current.uuid);
+    }
+  }
+  return chain;
 }
 
 /** Compare two OpenMRS ISO datetimes, null-safe, ascending. */

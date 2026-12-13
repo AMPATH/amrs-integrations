@@ -93,10 +93,15 @@ export class ShrVisitSubmissionService {
       Logger.log(
         `SHR visit submission skipped: no closed visit for patient ${dto.patientUuid}`,
       );
+      const elsewhere = context.closedVisitsElsewhere ?? 0;
       return {
         status: 'skipped',
         patientUuid: dto.patientUuid,
-        message: 'No closed visit found for this patient — nothing to submit.',
+        message:
+          elsewhere > 0
+            ? `No closed visit for this patient at this facility — ${elsewhere} closed ` +
+              `visit${elsewhere === 1 ? '' : 's'} belong${elsewhere === 1 ? 's' : ''} to another facility. Nothing submitted.`
+            : 'No closed visit found for this patient — nothing to submit.',
       };
     }
     const visit = context.visit;
@@ -248,10 +253,19 @@ export class ShrVisitSubmissionService {
     sessionCookie: string | undefined,
   ) {
     try {
+      // The latest-closed-visit search is scoped to the caller's FACILITY,
+      // not their exact login location: a visit started at registration and
+      // closed from consultation sits at a different location of the same
+      // facility. An explicit visitUuid needs no scoping.
+      const facilityLocationUuids = dto.visitUuid
+        ? undefined
+        : await this.locationFacilityHelper.getFacilityLocationUuids(
+            dto.locationUuid,
+          );
       return await this.openMrsVisitClient.fetchClosedVisitContext(
         dto.patientUuid,
         sessionCookie ?? '',
-        { locationUuid: dto.locationUuid, visitUuid: dto.visitUuid },
+        { facilityLocationUuids, visitUuid: dto.visitUuid },
       );
     } catch (error) {
       throw this.rewrapAsFailure(error, dto);

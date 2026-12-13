@@ -157,23 +157,57 @@ describe('OpenMrsVisitClient.getLatestClosedVisit', () => {
     ).toBeNull();
   });
 
-  it('filters on the location client-side when one is given', async () => {
-    const elsewhere = visitFixture({
-      uuid: 'elsewhere',
+  it('does not ask OpenMRS to filter by location — that matches one location exactly', async () => {
+    const { fetchImpl, calls } = visitsFetch([]);
+    jest.spyOn(global, 'fetch').mockImplementation(fetchImpl);
+    await clientWith().getLatestClosedVisit(PATIENT_UUID, SESSION_COOKIE, [
+      'location-1',
+    ]);
+    expect(calls[0].url).not.toMatch(/[?&]location=/);
+  });
+
+  it('keeps visits at ANY location of the facility, not just the login location', async () => {
+    // The reported bug: visit started at registration, "send to SHR" clicked
+    // from consultation — same facility, different location uuid.
+    const otherFacility = visitFixture({
+      uuid: 'other-facility',
+      stopDatetime: '2026-09-03T10:00:00+0300',
       location: { uuid: 'other-location', display: 'Elsewhere' },
     });
-    const here = visitFixture({
-      uuid: 'here',
-      location: { uuid: 'location-1', display: 'AMRS Test Clinic' },
+    const atRegistration = visitFixture({
+      uuid: 'at-registration',
+      stopDatetime: '2026-09-02T10:00:00+0300',
+      location: { uuid: 'registration-desk', display: 'Registration' },
     });
-    const { fetchImpl } = visitsFetch([elsewhere, here]);
+    const { fetchImpl } = visitsFetch([otherFacility, atRegistration]);
     jest.spyOn(global, 'fetch').mockImplementation(fetchImpl);
     const latest = await clientWith().getLatestClosedVisit(
       PATIENT_UUID,
       SESSION_COOKIE,
-      'location-1',
+      ['consultation-room', 'registration-desk'],
     );
-    expect(latest?.uuid).toBe('here');
+    expect(latest?.uuid).toBe('at-registration');
+  });
+
+  it('matches a visit through its parent locations', async () => {
+    const atWard = visitFixture({
+      uuid: 'at-ward',
+      location: {
+        uuid: 'ward-7',
+        parentLocation: {
+          uuid: 'inpatient-wing',
+          parentLocation: { uuid: 'location-1' },
+        },
+      },
+    });
+    const { fetchImpl } = visitsFetch([atWard]);
+    jest.spyOn(global, 'fetch').mockImplementation(fetchImpl);
+    const latest = await clientWith().getLatestClosedVisit(
+      PATIENT_UUID,
+      SESSION_COOKIE,
+      ['location-1'],
+    );
+    expect(latest?.uuid).toBe('at-ward');
   });
 });
 
@@ -316,5 +350,31 @@ describe('OpenMrsVisitClient.fetchClosedVisitContext', () => {
     );
     expect(context.visit).toBeNull();
     expect(context.encounters).toEqual([]);
+  });
+
+  it('counts closed visits that belong to another facility', async () => {
+    const { fetchImpl } = openmrsFetch([
+      {
+        match: (url) => url.includes('/ws/rest/v1/patient/'),
+        respond: () => ({ uuid: PATIENT_UUID, identifiers: [] }),
+      },
+      {
+        match: (url) => url.includes('/ws/rest/v1/visit'),
+        respond: () => ({
+          results: [
+            visitFixture({ location: { uuid: 'other-facility' } }),
+            visitFixture({ uuid: 'open', stopDatetime: null }),
+          ],
+        }),
+      },
+    ]);
+    jest.spyOn(global, 'fetch').mockImplementation(fetchImpl);
+    const context = await clientWith().fetchClosedVisitContext(
+      PATIENT_UUID,
+      SESSION_COOKIE,
+      { facilityLocationUuids: ['location-1'] },
+    );
+    expect(context.visit).toBeNull();
+    expect(context.closedVisitsElsewhere).toBe(1);
   });
 });

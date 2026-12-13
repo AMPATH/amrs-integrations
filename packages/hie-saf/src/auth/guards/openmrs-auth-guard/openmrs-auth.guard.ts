@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OpenMRSSessionResponse } from './types';
+import { openMrsBaseUrl } from '../../../shared/utils/openmrs-base-url';
 
 @Injectable()
 export class OpenMrsAuthGuard implements CanActivate {
@@ -25,9 +26,7 @@ export class OpenMrsAuthGuard implements CanActivate {
     }
 
     try {
-      const baseOpenMrsUrl =
-        this.configService.get<string>('AMRS_BASE_URL') ?? '';
-      const openMrsSessionUrl = `https://${baseOpenMrsUrl}/openmrs/ws/rest/v1/session`;
+      const openMrsSessionUrl = `${openMrsBaseUrl(this.configService)}/openmrs/ws/rest/v1/session`;
       const resp = await fetch(openMrsSessionUrl, {
         method: 'GET',
         headers: {

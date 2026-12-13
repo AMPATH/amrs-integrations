@@ -15,6 +15,7 @@ import {
   OpenMrsSessionWithProvider,
   ResolvedPractitionerIdentity,
 } from '../types';
+import { openMrsBaseUrl } from './openmrs-base-url';
 
 /**
  * Resolves the logged in provider's identity from the Health Worker Registry —
@@ -48,7 +49,7 @@ export class PractitionerResolver {
     private readonly healthWorkerRegistryService: HealthWorkerRegistryService,
     private readonly configService: ConfigService,
   ) {
-    this.baseOpenMrsUrl = this.configService.get<string>('AMRS_BASE_URL') ?? '';
+    this.baseOpenMrsUrl = openMrsBaseUrl(this.configService);
   }
 
   public async resolveLoggedInPractitionerId(
@@ -116,7 +117,7 @@ export class PractitionerResolver {
   private async getLoggedInProviderUuid(
     sessionCookie: string,
   ): Promise<string> {
-    const sessionUrl = `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/session?v=custom:(authenticated,user:(uuid,display),currentProvider:(uuid,identifier))`;
+    const sessionUrl = `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/session?v=custom:(authenticated,user:(uuid,display),currentProvider:(uuid,identifier))`;
     const session = await this.getFromOpenMrs<OpenMrsSessionWithProvider>(
       sessionUrl,
       sessionCookie,
@@ -138,7 +139,7 @@ export class PractitionerResolver {
         HttpStatus.UNAUTHORIZED,
       );
     }
-    const providerUrl = `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider?user=${encodeURIComponent(userUuid)}&v=custom:(uuid,identifier)`;
+    const providerUrl = `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider?user=${encodeURIComponent(userUuid)}&v=custom:(uuid,identifier)`;
     const search = await this.getFromOpenMrs<OpenMrsProviderSearchResponse>(
       providerUrl,
       sessionCookie,

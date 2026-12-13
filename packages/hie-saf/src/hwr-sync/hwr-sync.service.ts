@@ -11,6 +11,7 @@ import {
   Regulators,
 } from '../health-worker-registry/types';
 import { HwrBatchSyncDto } from './dto/hwr-batch-sync.dto';
+import { openMrsBaseUrl } from '../shared/utils/openmrs-base-url';
 
 @Injectable()
 export class HwrSyncService {
@@ -25,7 +26,7 @@ export class HwrSyncService {
     private readonly healthWorkerRegistryService: HealthWorkerRegistryService,
     private readonly configService: ConfigService,
   ) {
-    this.baseOpenMrsUrl = this.configService.get<string>('AMRS_BASE_URL') ?? '';
+    this.baseOpenMrsUrl = openMrsBaseUrl(this.configService);
     this.basicAuth = this.configService.get<string>('BASIC_AUTH') ?? '';
   }
   public async batchSyncHealthWorkerRecords(hwrBatchSyncDto: HwrBatchSyncDto) {
@@ -191,7 +192,7 @@ export class HwrSyncService {
     providerUuid: string,
     providerAttributeUuid: string,
   ) {
-    const url = `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}/attribute/${providerAttributeUuid}`;
+    const url = `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}/attribute/${providerAttributeUuid}`;
     console.log('update attribute...:', url);
     return this.sendPostRequest(updateAttributeDto, url);
   }
@@ -199,7 +200,7 @@ export class HwrSyncService {
     createAttributeDto: AttributeDto,
     providerUuid: string,
   ) {
-    const url = `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}/attribute`;
+    const url = `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}/attribute`;
     console.log('create attribute...:', url);
     return this.sendPostRequest(createAttributeDto, url);
   }
@@ -221,7 +222,7 @@ export class HwrSyncService {
   }
 
   private async getProvider(providerUuid: string) {
-    const providerUrl = `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}?v=custom:(uuid,display,person,attributes:(uuid,display,value,attributeType:(uuid,display)))`;
+    const providerUrl = `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1/provider/${providerUuid}?v=custom:(uuid,display,person,attributes:(uuid,display,value,attributeType:(uuid,display)))`;
     const resp = await fetch(providerUrl, {
       method: 'GET',
       headers: {

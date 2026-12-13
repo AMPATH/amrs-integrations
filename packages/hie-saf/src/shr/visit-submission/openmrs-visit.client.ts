@@ -15,6 +15,7 @@ import {
   OpenMrsVisit,
   OpenMrsVisitLocation,
 } from './types';
+import { openMrsBaseUrl } from '../../shared/utils/openmrs-base-url';
 
 /**
  * OpenMRS REST client — the gather step of `POST /shr/visit-submission`:
@@ -40,7 +41,7 @@ export class OpenMrsVisitClient {
   private readonly baseOpenMrsUrl: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.baseOpenMrsUrl = this.configService.get<string>('AMRS_BASE_URL') ?? '';
+    this.baseOpenMrsUrl = openMrsBaseUrl(this.configService);
   }
 
   /** Patient rep: identifiers with types (for the SHA identifier mapping) + demographics. */
@@ -76,7 +77,7 @@ export class OpenMrsVisitClient {
     }
     try {
       const response = await fetch(
-        `https://${this.baseOpenMrsUrl}/openmrs/ws/rest/v1${path}`,
+        `${this.baseOpenMrsUrl}/openmrs/ws/rest/v1${path}`,
         {
           method: 'GET',
           headers: {

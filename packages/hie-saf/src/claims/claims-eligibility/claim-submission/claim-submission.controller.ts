@@ -16,13 +16,10 @@ import { SubmitInpatientClaimRequestDto } from './dto/submit-inpatient-claim-req
 export class ClaimSubmissionController {
   constructor(
     private readonly claimSubmissionService: ClaimSubmissionService,
-  ) { }
+  ) {}
 
   @Post()
   public submitClaim(@Body() body: SubmitClaimRequestDto) {
-    if ((!body.otp && !body.dischargeAuthGuid) && body.dischargeReason?.toUpperCase() != "DECEASED") {
-      throw new BadRequestException('Missing both otp and discharge auth guid');
-    }
     const submitClaimDto: SubmitClaimDto = {
       consent_token: body.consentToken,
       invoice_number: body.invoiceNumber,
@@ -41,7 +38,8 @@ export class ClaimSubmissionController {
     }
 
     if (body.deathNotificationSerialNumber) {
-      submitClaimDto['death_notification_serial_number'] = body.deathNotificationSerialNumber;
+      submitClaimDto['death_notification_serial_number'] =
+        body.deathNotificationSerialNumber;
     }
 
     return this.claimSubmissionService.submitClaim(
@@ -52,7 +50,11 @@ export class ClaimSubmissionController {
 
   @Post('inpatient')
   public submitInpatientsClaim(@Body() body: SubmitInpatientClaimRequestDto) {
-    if ((!body.otp && !body.dischargeAuthGuid) && body.dischargeReason?.toUpperCase() != "DECEASED") {
+    if (
+      !body.otp &&
+      !body.dischargeAuthGuid &&
+      body.dischargeReason?.toUpperCase() != 'DECEASED'
+    ) {
       throw new BadRequestException('Missing both otp and discharge auth guid');
     }
     console.log('inpatient claim dto', body);
@@ -77,7 +79,8 @@ export class ClaimSubmissionController {
     }
 
     if (body.deathNotificationSerialNumber) {
-      submitClaimDto['death_notification_serial_number'] = body.deathNotificationSerialNumber;
+      submitClaimDto['death_notification_serial_number'] =
+        body.deathNotificationSerialNumber;
     }
 
     console.log('submitClaimDto', submitClaimDto);

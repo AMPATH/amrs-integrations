@@ -123,7 +123,8 @@ export class PreAuthRequest {
   })
   requiredPreauthDocumentTypes!: string;
 
-  @Column({ name: 'status', type: 'varchar', length: 20, nullable: true })
+  /** HIE statuses e.g. PENDING_DOCTOR_APPROVAL (23+) — keep ≥ 64. */
+  @Column({ name: 'status', type: 'varchar', length: 64, nullable: true })
   status!: string;
 
   @Column({ name: 'created_by', type: 'varchar', length: 100, nullable: true })

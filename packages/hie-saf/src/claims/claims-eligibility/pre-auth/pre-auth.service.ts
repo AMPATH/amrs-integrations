@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import { HieHttpRequests } from '../../../hie-http-request/hie-http-requests';
 import { CreateNormalPreAuthRequestDto } from './dto/create-normal-pre-auth.request.dto';
 import { ResendDoctorConsentDto } from './dto/resend-doctor-consent.dto';
+import { RemovePreauthDoctorDto } from './dto/remove-preauth-doctor.dto';
 import {
   CancelPreAuthDto,
   PreAuthPreviewDto,
@@ -185,13 +186,47 @@ export class PreAuthService {
         externalFormData,
         locationUuid,
       );
-      const data = await response.json();
+      const raw = await response.text();
+      let data: unknown = null;
+      if (raw?.trim()) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 280);
+          Logger.error(
+            `HIE POST /preauths returned non-JSON (HTTP ${response.status}): ${snippet}`,
+          );
+          throw new HttpException(
+            {
+              statusCode: response.status || HttpStatus.BAD_GATEWAY,
+              message: `HIE preauth create failed (HTTP ${response.status}): ${snippet || 'empty non-JSON body'}`,
+              error: 'Bad Gateway',
+            },
+            response.status >= 400
+              ? response.status
+              : HttpStatus.BAD_GATEWAY,
+          );
+        }
+      }
+      if (!response.ok) {
+        Logger.error(data ?? raw);
+        throw new HttpException(
+          data ?? {
+            statusCode: response.status,
+            message: `HIE preauth create failed (HTTP ${response.status})`,
+          },
+          response.status,
+        );
+      }
       if (data && typeof data === 'object' && 'error' in data) {
         Logger.error(data);
         return data;
       }
       return data ?? [];
     } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
       Logger.error(error);
       throw new HttpException(
         'Error creating normal preauth',
@@ -250,6 +285,60 @@ export class PreAuthService {
       Logger.error(error);
       throw new HttpException(
         `Error resending doctor consent: ${(error as Error)?.message ?? error}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /**
+   * Remove a practitioner from an existing preauthorization.
+   * @see https://hie-docs.dha.go.ke/docs/claims/process/preauths/removePreauthDoctor
+   */
+  async removePreauthDoctor(dto: RemovePreauthDoctorDto) {
+    const baseUrl = this.configService.get<string>('HIE_CLIAMS_BASE_URL') ?? '';
+    const url = `${baseUrl}/api/v1/preauths/doctors`;
+    const payload = {
+      consent_token: dto.consent_token,
+      intervention_code: dto.intervention_code,
+      practitioner_registration_number: dto.practitioner_registration_number,
+    };
+
+    try {
+      const response = await this.hieHttpRequests.sendDeleteRequest(
+        url,
+        payload,
+        dto.locationUuid,
+      );
+      const text = await response.text();
+      let data: unknown = null;
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = text;
+        }
+      }
+      if (!response.ok) {
+        Logger.error(
+          `HIE remove preauth doctor ${response.status}: ${typeof data === 'string' ? data : JSON.stringify(data)}`,
+        );
+        throw new HttpException(
+          typeof data === 'object' && data && 'message' in data
+            ? (data as { message: string }).message
+            : `HIE remove preauth doctor failed (${response.status})`,
+          response.status >= 400 && response.status < 600
+            ? response.status
+            : HttpStatus.BAD_GATEWAY,
+        );
+      }
+      return data ?? { status: 'success' };
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      Logger.error(error);
+      throw new HttpException(
+        `Error removing preauth doctor: ${(error as Error)?.message ?? error}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

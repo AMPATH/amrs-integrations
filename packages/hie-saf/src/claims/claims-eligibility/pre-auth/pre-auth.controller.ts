@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -17,6 +18,7 @@ import { CreateNormalPreAuthRequestDto } from './dto/create-normal-pre-auth.requ
 import { PreAuthService } from './pre-auth.service';
 import { PreAuthPreviewRequestDto } from './dto/pre-auth-preview-request.dto';
 import { ResendDoctorConsentDto } from './dto/resend-doctor-consent.dto';
+import { RemovePreauthDoctorDto } from './dto/remove-preauth-doctor.dto';
 import { PreAuthPreviewDto, type UploadedPreauthFile } from './types';
 import { CreatePreAuthRequestDto } from './dto/create-pre-auth-request.dto';
 import { SearchPreAuthDto } from './dto/search-pre-auth-request.dto';
@@ -60,6 +62,15 @@ export class PreAuthController {
   @Post('doctor-consent')
   public resendDoctorConsent(@Body() body: ResendDoctorConsentDto) {
     return this.preAuthService.resendDoctorConsent(body);
+  }
+
+  /**
+   * Remove a doctor from an existing preauthorization.
+   * @see https://hie-docs.dha.go.ke/docs/claims/process/preauths/removePreauthDoctor
+   */
+  @Delete('doctors')
+  public removePreauthDoctor(@Body() body: RemovePreauthDoctorDto) {
+    return this.preAuthService.removePreauthDoctor(body);
   }
 
   @Get('preview')

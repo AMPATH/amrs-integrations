@@ -78,6 +78,7 @@ export class HieHttpRequests {
     const options = {
       method: 'POST',
       headers: {
+        accept: 'application/json',
         authorization: headers['authorization'],
         'x-facility-id': headers['x-facility-id'],
         'x-facility-id-type': headers['x-facility-id-type'],

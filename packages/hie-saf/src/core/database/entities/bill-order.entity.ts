@@ -60,6 +60,12 @@ export class BillOrder {
   @Column({ type: 'text', default: false, nullable: true })
   protocal_code!: string;
 
+  @Column({ type: 'boolean', nullable: true })
+  prescription_status!: boolean;
+
+  @Column({ type: 'boolean', nullable: true })
+  dispense_status!: boolean;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 

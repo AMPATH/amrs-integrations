@@ -41,6 +41,14 @@ export class ClaimLineService {
             orderNo: addClaimLineDto.order_no,
             claimLineResponse: data,
           });
+          if (addClaimLineDto.dispense_status) {
+            addClaimLineEntity['dispenseStatus'] =
+              addClaimLineDto.dispense_status;
+          }
+          if (addClaimLineDto.prescription_status) {
+            addClaimLineEntity['prescriptionStatus'] =
+              addClaimLineDto.prescription_status;
+          }
           await this.claimLineRepository.save(addClaimLineEntity);
         } catch (error) {
           Logger.error(error);

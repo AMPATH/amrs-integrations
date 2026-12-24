@@ -103,6 +103,12 @@ export class BillOrderController {
     if (body.protocal_code) {
       payload['protocal_code'] = body.protocal_code;
     }
+    if (body.dispense_status) {
+      payload['dispense_status'] = body.dispense_status;
+    }
+    if (body.prescription_status) {
+      payload['prescription_status'] = body.prescription_status;
+    }
     return this.billOrderService.createBillOrder(payload);
   }
 }

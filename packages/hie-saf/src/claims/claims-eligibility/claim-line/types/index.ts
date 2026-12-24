@@ -7,6 +7,8 @@ export type AddClaimLineDto = {
   quantity: string;
   scheme_code: string;
   order_no: string;
+  prescription_status?: string;
+  dispense_status?: string;
 };
 
 export type RemoveClaimLineDto = {

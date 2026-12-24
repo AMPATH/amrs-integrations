@@ -59,6 +59,8 @@ import { PayerRemittanceService } from './claims-eligibility/payer-remittance/pa
 import { PayerRemittanceController } from './claims-eligibility/payer-remittance/payer-remittance.controller';
 import { ClaimRecallService } from './claims-eligibility/claim-recall/claim-recall.service';
 import { ClaimRecallController } from './claims-eligibility/claim-recall/claim-recall.controller';
+import { PomsfTariffResolutionController } from './claims-eligibility/pomsf-tariff-resolution/pomsf-tariff-resolution.controller';
+import { PomsfTariffResolutionService } from './claims-eligibility/pomsf-tariff-resolution/pomsf-tariff-resolution.service';
 
 @Module({
   imports: [
@@ -99,6 +101,7 @@ import { ClaimRecallController } from './claims-eligibility/claim-recall/claim-r
     PomsfCoverageController,
     PayerRemittanceController,
     ClaimRecallController,
+    PomsfTariffResolutionController,
   ],
   providers: [
     SubBenefitsService,
@@ -127,6 +130,7 @@ import { ClaimRecallController } from './claims-eligibility/claim-recall/claim-r
     PomsfCoverageService,
     PayerRemittanceService,
     ClaimRecallService,
+    PomsfTariffResolutionService,
   ],
 })
 export class ClaimsModule {}

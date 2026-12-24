@@ -95,6 +95,24 @@ export class ClaimLine {
 
   @Column({
     type: 'varchar',
+    length: 100,
+    name: 'prescription_status',
+    nullable: true,
+    default: null,
+  })
+  prescriptionStatus!: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 100,
+    name: 'dispense_status',
+    nullable: true,
+    default: null,
+  })
+  dispenseStatus!: string | null;
+
+  @Column({
+    type: 'varchar',
     length: 10,
     name: 'claim_line_action',
     nullable: false,

@@ -17,7 +17,7 @@ export class ClaimLineController {
       intervention_code: body.interventionCode,
       unit_price: body.unitPrice,
       quantity: body.quantity,
-      order_no: body.orderNo
+      order_no: body.orderNo,
     };
     if (body?.serviceName) {
       addClaimLineDto['service_name'] = body.serviceName;
@@ -30,6 +30,12 @@ export class ClaimLineController {
     }
     if (body.orderNo) {
       addClaimLineDto['order_no'] = body.orderNo;
+    }
+    if (body.dispenseStatus) {
+      addClaimLineDto['dispense_status'] = body.dispenseStatus;
+    }
+    if (body.prescriptionStatus) {
+      addClaimLineDto['prescription_status'] = body.prescriptionStatus;
     }
     return this.claimLineService.addClaimLine(
       addClaimLineDto,

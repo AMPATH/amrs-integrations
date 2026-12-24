@@ -49,4 +49,16 @@ export class AddClaimLineRequestDto {
   @IsNotEmpty()
   @IsString()
   orderNo?: string;
+
+  @ApiProperty()
+  @IsOptional()
+  @IsNotEmpty()
+  @IsString()
+  prescriptionStatus?: string;
+
+  @ApiProperty()
+  @IsOptional()
+  @IsNotEmpty()
+  @IsString()
+  dispenseStatus?: string;
 }

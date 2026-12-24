@@ -93,4 +93,16 @@ export class CreateBillOrderDto {
   @IsNotEmpty()
   @IsString()
   protocal_code?: string;
+
+  @ApiProperty()
+  @IsOptional()
+  @IsNotEmpty()
+  @IsBoolean()
+  prescription_status?: boolean;
+
+  @ApiProperty()
+  @IsOptional()
+  @IsNotEmpty()
+  @IsBoolean()
+  dispense_status?: boolean;
 }
